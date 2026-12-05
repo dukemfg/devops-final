@@ -1,0 +1,66 @@
+---
+- name: Deploy DevOps Final stack on localhost
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Check whether Docker is installed
+      ansible.builtin.command: docker --version
+      register: docker_check
+      changed_when: false
+      failed_when: false
+      become: false
+
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      when:
+        - docker_check.rc != 0
+        - ansible_facts.os_family | default('Debian') == 'Debian'
+
+    - name: Install Docker and Docker Compose plugin when missing
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+        state: present
+      when:
+        - docker_check.rc != 0
+        - ansible_facts.os_family | default('Debian') == 'Debian'
+
+    - name: Create application directory
+      ansible.builtin.file:
+        path: /opt/devops-final
+        state: directory
+        mode: "0755"
+
+    - name: Copy project files needed by Docker Compose
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "/opt/devops-final/{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: "docker-compose.yml", dest: "docker-compose.yml" }
+        - { src: "prometheus.yml", dest: "prometheus.yml" }
+        - { src: "Dockerfile", dest: "Dockerfile" }
+        - { src: "package.json", dest: "package.json" }
+
+    - name: Copy application source
+      ansible.builtin.copy:
+        src: src/
+        dest: /opt/devops-final/src/
+        mode: "0644"
+
+    - name: Copy Grafana provisioning
+      ansible.builtin.copy:
+        src: grafana/
+        dest: /opt/devops-final/grafana/
+        mode: "0644"
+
+    - name: Deploy stack with Docker Compose
+      community.docker.docker_compose_v2:
+        project_src: /opt/devops-final
+        state: present
